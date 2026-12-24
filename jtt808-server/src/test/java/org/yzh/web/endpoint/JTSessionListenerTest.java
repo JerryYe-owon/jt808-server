@@ -38,6 +38,65 @@ class JTSessionListenerTest
     private final MessageProducer producer = mock(MessageProducer.class);
     private final JTSessionListener listener = new JTSessionListener(manager, producer);
 
+    @Test
+    void onlyDisconnectsTheRequestedAuthenticatedConnection()
+    {
+        Session old = session("123");
+        when(registry.get("123")).thenReturn(old);
+        listener.sessionRegistered(old);
+        assertTrue(manager.online().isEmpty());
+        manager.authenticate(old);
+        String stale = manager.online().getFirst().connectionId();
+        Session current = session("123");
+        register(current);
+        manager.authenticate(current);
+        assertFalse(manager.disconnectCurrent("123", stale));
+        verify(current, never()).invalidate();
+        String id = manager.online().getFirst().connectionId();
+        assertTrue(manager.disconnectCurrent("123", id));
+        verify(current).invalidate();
+        assertFalse(manager.disconnectCurrent("123", id));
+        assertTrue(manager.online().isEmpty());
+    }
+
+    @Test
+    void disconnectCommandClosesLoopbackTcpConnection() throws Exception
+    {
+        var group = new io.netty.channel.nio.NioEventLoopGroup(1);
+        var loopback = java.net.InetAddress.getLoopbackAddress();
+        try (var server = new java.net.ServerSocket(0, 1, loopback))
+        {
+            server.setSoTimeout(3000);
+            var channel = new io.netty.bootstrap.Bootstrap().group(group)
+                .channel(io.netty.channel.socket.nio.NioSocketChannel.class)
+                .handler(new io.netty.channel.ChannelInboundHandlerAdapter())
+                .connect(loopback, server.getLocalPort()).sync().channel();
+            try (var peer = server.accept())
+            {
+                peer.setSoTimeout(3000);
+                var registry = new SessionManager();
+                var tracker = new DeviceSessionManager(provider(registry));
+                var session = registry.newInstance(channel);
+                var message = mock(io.github.yezhihao.netmc.core.model.Message.class);
+                when(message.getClientId()).thenReturn("00123");
+                session.register("00123", message);
+                tracker.register(session);
+                tracker.authenticate(session);
+                var consumer = new org.yzh.web.service.DeviceSessionCommandConsumer(tracker);
+                String id = tracker.online().getFirst().connectionId();
+                assertEquals(false, consumer.handle(new org.yzh.web.service.DeviceSessionCommandConsumer.Command(
+                    "disconnect", "00123", id, 0)));
+                assertTrue(channel.isActive());
+                assertEquals(true, consumer.handle(new org.yzh.web.service.DeviceSessionCommandConsumer.Command(
+                    "disconnect", "00123", id, System.currentTimeMillis() + 4000)));
+                assertEquals(-1, peer.getInputStream().read());
+                assertTrue(tracker.online().isEmpty());
+            }
+            finally { channel.close().sync(); }
+        }
+        finally { group.shutdownGracefully(0, 2, TimeUnit.SECONDS).sync(); }
+    }
+
     private Session session(String sim)
     {
         Session session = mock(Session.class);
