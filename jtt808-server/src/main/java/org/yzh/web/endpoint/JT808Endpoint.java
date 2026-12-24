@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.yzh.protocol.basics.JTMessage;
 import org.yzh.protocol.commons.JT808;
+import org.yzh.protocol.commons.transform.AttributeKey;
 import org.yzh.protocol.t808.*;
 import org.yzh.web.config.RabbitMQConfig;
 import org.yzh.web.model.dto.AuthMessage;
@@ -163,10 +164,20 @@ public class JT808Endpoint {
                     t0200.getAltitude(),
                     t0200.getSpeed(),
                     t0200.getDirection(),
+                    mileageKm(t0200),
                     t0200.getDeviceTime().atOffset(ZoneOffset.ofHours(8))
             );
             messageProducer.sendMessage(RabbitMQConfig.CONTROL_EXCHANGE, t0200.getClientId(), "gps", gpsMessage);
         });
+    }
+
+    private static Double mileageKm(T0200 report) {
+        // getAttributeLong defaults to zero, which is a valid odometer reading.
+        var attributes = report.getAttributes();
+        if (attributes == null || !(attributes.get(AttributeKey.Mileage) instanceof Number raw)) {
+            return null;
+        }
+        return Integer.toUnsignedLong(raw.intValue()) / 10.0;
     }
 
     @Mapping(types = 定位数据批量上传, desc = "定位数据批量上传")
