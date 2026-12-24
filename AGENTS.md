@@ -31,7 +31,10 @@ Tests use JUnit 5 and Spring Boot test support where needed. Name tests `*Test.j
 
 ## Commit & Pull Request Guidelines
 
-User working on branch `development`, commit should start with prefix like: `fix: xxx`, `feat: xxx`
+- Use Conventional Commits for commit subjects and PR titles on all branches. Use `type: description` or `type(scope): description`.
+- Choose a lowercase type from `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`, `style`, or `revert`.
+- Write a short imperative description. Example: `fix(auth): reject expired sessions`. No PR number suffix required.
+
 
 Pull requests should include a clear description, linked issue when applicable, test commands run, and configuration or migration notes. For API or runtime behavior changes, mention affected ports, profiles, queues, or protocol messages.
 
