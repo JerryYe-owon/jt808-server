@@ -26,6 +26,8 @@ public class DeviceSessionManager
     private static final class State
     {
         private final Session session;
+        private final String connectionId = java.util.UUID.randomUUID().toString();
+        private final long connectedAt = System.currentTimeMillis();
         private boolean authenticated;
         private Long lastHeartbeatTime;
 
@@ -33,6 +35,39 @@ public class DeviceSessionManager
         {
             this.session = session;
         }
+    }
+
+    public record Online(String sim, String connectionId, String address, long connectedAt, Long lastHeartbeat) {}
+
+    public java.util.List<Online> online()
+    {
+        var result = new java.util.ArrayList<Online>();
+        sessions.keySet().forEach(sim -> sessions.computeIfPresent(sim, (key, state) -> {
+            if (state.authenticated && !state.session.isUdp() && isCurrent(state, state.session))
+                result.add(new Online(key, state.connectionId, state.session.getRemoteAddressStr(),
+                    state.connectedAt, state.lastHeartbeatTime));
+            return state;
+        }));
+        return result;
+    }
+
+    public boolean disconnectCurrent(String sim, String connectionId)
+    {
+        if (sim == null || connectionId == null) return false;
+        var target = new java.util.concurrent.atomic.AtomicReference<Session>();
+        sessions.computeIfPresent(sim, (key, state) -> {
+            if (state.authenticated && !state.session.isUdp() && state.connectionId.equals(connectionId)
+                && isCurrent(state, state.session))
+            {
+                state.authenticated = false;
+                target.set(state.session);
+            }
+            return state;
+        });
+        // invalidate calls sessionDestroyed synchronously. Never invoke it under the map lock.
+        if (target.get() == null) return false;
+        target.get().invalidate();
+        return true;
     }
 
     public void register(Session session)
@@ -127,4 +162,3 @@ public class DeviceSessionManager
         }));
     }
 }
-

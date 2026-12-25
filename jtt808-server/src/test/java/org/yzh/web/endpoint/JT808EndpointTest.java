@@ -14,12 +14,16 @@ import org.yzh.protocol.basics.JTMessage;
 import org.yzh.protocol.t808.T0001;
 import org.yzh.protocol.t808.T0100;
 import org.yzh.protocol.t808.T0102;
+import org.yzh.protocol.t808.T0200;
 import org.yzh.web.model.dto.AuthMessage;
+import org.yzh.web.model.dto.GPSMessage;
 import org.yzh.web.model.dto.HeartbeatMessage;
 import org.yzh.web.service.DeviceSessionManager;
 import org.yzh.web.service.HeartbeatPublisher;
 import org.yzh.web.service.MessageProducer;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,6 +47,43 @@ class JT808EndpointTest
         manager = new DeviceSessionManager(factory.getBeanProvider(SessionManager.class));
         publisher = new HeartbeatPublisher(manager, rabbit);
         endpoint = new JT808Endpoint(null, producer, manager, publisher);
+    }
+
+    @Test
+    void publishesOdometerInKilometers() {
+        assertEquals(1234.5, publishedMileage(Map.of(0x01, 12345L)));
+    }
+
+    @Test
+    void preservesZeroOdometer() {
+        assertEquals(0.0, publishedMileage(Map.of(0x01, 0L)));
+    }
+
+    @Test
+    void leavesMileageNullWithoutOdometer() {
+        assertNull(publishedMileage(Map.of(0x02, 123)));
+    }
+
+    @Test
+    void leavesMileageNullWithoutAttributes() {
+        assertNull(publishedMileage(null));
+    }
+
+    @Test
+    void treatsOdometerAsUnsignedDword() {
+        assertEquals(429496729.5, publishedMileage(Map.of(0x01, -1)));
+    }
+
+    private Double publishedMileage(Map<Integer, Object> attributes) {
+        T0200 report = new T0200();
+        report.setClientId("001234567890");
+        report.setDeviceTime(LocalDateTime.of(2026, 1, 1, 0, 0));
+        report.setAttributes(attributes);
+        endpoint.T0200(List.of(report));
+
+        ArgumentCaptor<GPSMessage> gps = ArgumentCaptor.forClass(GPSMessage.class);
+        verify(producer).sendMessage(eq(CONTROL_EXCHANGE), eq(report.getClientId()), eq("gps"), gps.capture());
+        return gps.getValue().mileage();
     }
 
     private Session session()

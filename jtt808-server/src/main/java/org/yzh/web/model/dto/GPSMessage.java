@@ -10,6 +10,7 @@ public record GPSMessage(
         int altitude,
         int speed,
         int direction,
+        Double mileage,
         @JsonFormat(shape = JsonFormat.Shape.STRING) OffsetDateTime deviceTime)
 {
 }
